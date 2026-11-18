@@ -38,7 +38,9 @@ enum ActiveTab {
     AllSongs,
     Favorites,
     Artists,
+    ArtistDetail(String),
     Albums,
+    AlbumDetail(String),
     FolderPlaylist(String),
     CustomPlaylist(String),
     Settings,
@@ -146,7 +148,10 @@ impl LumenApp {
         let _ = fs::write(fav_path, fav_content);
 
         let settings_path = dir.join("settings.txt");
-        let _ = fs::write(settings_path, format!("volume={}\nlanguage={:?}", self.volume, self.language));
+        let _ = fs::write(
+            settings_path,
+            format!("volume={}\nlanguage={:?}", self.volume, self.language),
+        );
 
         let pl_path = dir.join("playlists.txt");
         let mut pl_content = String::new();
@@ -168,6 +173,15 @@ impl LumenApp {
                 if let Some(val) = line.strip_prefix("volume=") {
                     if let Ok(v) = val.parse::<f32>() {
                         self.volume = v.clamp(0.0, 1.0);
+                    }
+                }
+                if let Some(val) = line.strip_prefix("language=") {
+                    match val.trim() {
+                        "German" => self.language = Language::German,
+                        "Japanese" => self.language = Language::Japanese,
+                        "Spanish" => self.language = Language::Spanish,
+                        "French" => self.language = Language::French,
+                        _ => self.language = Language::English,
                     }
                 }
             }
@@ -371,12 +385,6 @@ impl LumenApp {
 
         let track_path = self.tracks[index].path.clone();
 
-        if let Some(curr) = self.current_track {
-            if curr != index {
-                self.tracks[curr].cover = None;
-            }
-        }
-
         if self.current_track != Some(index) || self.current_samples.is_empty() {
             if let Ok(file) = File::open(&track_path) {
                 if let Ok(decoder) = Decoder::new(BufReader::new(file)) {
@@ -467,6 +475,24 @@ impl LumenApp {
                 for (idx, t) in self.tracks.iter().enumerate() {
                     if &t.folder_playlist == pl {
                         if query_lower.is_empty() || t.title.to_lowercase().contains(&query_lower) || t.artist.to_lowercase().contains(&query_lower) {
+                            queue.push(idx);
+                        }
+                    }
+                }
+            }
+            ActiveTab::ArtistDetail(artist_name) => {
+                for (idx, t) in self.tracks.iter().enumerate() {
+                    if &t.artist == artist_name {
+                        if query_lower.is_empty() || t.title.to_lowercase().contains(&query_lower) {
+                            queue.push(idx);
+                        }
+                    }
+                }
+            }
+            ActiveTab::AlbumDetail(album_name) => {
+                for (idx, t) in self.tracks.iter().enumerate() {
+                    if &t.album == album_name {
+                        if query_lower.is_empty() || t.title.to_lowercase().contains(&query_lower) {
                             queue.push(idx);
                         }
                     }
@@ -591,12 +617,18 @@ impl eframe::App for LumenApp {
             ui.label(RichText::new("Lumen").font(FontId::proportional(22.0)).strong().color(Color32::from_rgb(29, 29, 31)));
             ui.add_space(14.0);
 
+            let home_lbl = self.tr("Home", "Startseite", "ホーム", "Inicio", "Accueil");
+            let all_lbl = self.tr("All Songs", "Alle Lieder", "すべての曲", "Todas las canciones", "Toutes les chansons");
+            let fav_lbl = self.tr("Favorites", "Favoriten", "お気に入り", "Favoritos", "Favoris");
+            let art_lbl = self.tr("Artists", "Künstler", "アーティスト", "Artistas", "Artistes");
+            let alb_lbl = self.tr("Albums", "Alben", "アルバム", "Álbumes", "Albums");
+
             let nav_items = [
-                (ActiveTab::Home, "Home"),
-              (ActiveTab::AllSongs, "All Songs"),
-              (ActiveTab::Favorites, "Favorites"),
-              (ActiveTab::Artists, "Artists"),
-              (ActiveTab::Albums, "Albums"),
+                (ActiveTab::Home, home_lbl),
+              (ActiveTab::AllSongs, all_lbl),
+              (ActiveTab::Favorites, fav_lbl),
+              (ActiveTab::Artists, art_lbl),
+              (ActiveTab::Albums, alb_lbl),
             ];
 
             for (tab, label) in nav_items {
@@ -614,7 +646,8 @@ impl eframe::App for LumenApp {
             ui.add_space(5.0);
 
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.new_playlist_name).hint_text("New playlist...").desired_width(136.0));
+                let hint_new_pl = self.tr("New playlist...", "Neue Playlist...", "新しいプレイリスト...", "Nueva lista...", "Nouvelle liste...").to_string();
+                ui.add(egui::TextEdit::singleline(&mut self.new_playlist_name).hint_text(hint_new_pl).desired_width(136.0));
                 if ui.add(egui::Button::new(RichText::new("+").strong().color(Color32::WHITE)).fill(Color32::from_rgb(250, 45, 72)).rounding(Rounding::same(6.0)).min_size(Vec2::new(26.0, 24.0))).clicked() {
                     let trimmed = self.new_playlist_name.trim().to_string();
                     if !trimmed.is_empty() {
@@ -645,7 +678,8 @@ impl eframe::App for LumenApp {
                 let selected = self.active_tab == ActiveTab::Settings;
                 let fill = if selected { Color32::from_rgb(250, 45, 72) } else { Color32::WHITE };
                 let text_color = if selected { Color32::WHITE } else { Color32::from_rgb(29, 29, 31) };
-                if ui.add(egui::Button::new(RichText::new("Settings").size(13.5).color(text_color)).fill(fill).rounding(Rounding::same(8.0)).min_size(Vec2::new(ui.available_width(), 34.0))).clicked() {
+                let settings_lbl = self.tr("Settings", "Einstellungen", "設定", "Configuración", "Paramètres");
+                if ui.add(egui::Button::new(RichText::new(settings_lbl).size(13.5).color(text_color)).fill(fill).rounding(Rounding::same(8.0)).min_size(Vec2::new(ui.available_width(), 34.0))).clicked() {
                     self.active_tab = ActiveTab::Settings;
                 }
             });
@@ -658,7 +692,7 @@ impl eframe::App for LumenApp {
         .frame(egui::Frame::none().fill(Color32::WHITE).stroke(Stroke::new(1.0_f32, Color32::from_rgb(225, 225, 230))).inner_margin(egui::Margin::symmetric(20.0, 20.0)))
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("NOW PLAYING").size(11.0).strong().color(Color32::from_rgb(134, 134, 139)));
+                ui.label(RichText::new(self.tr("NOW PLAYING", "WIEDERGABE", "再生中", "REPRODUCIENDO", "EN COURS")).size(11.0).strong().color(Color32::from_rgb(134, 134, 139)));
                 ui.add_space(16.0);
                 if let Some(idx) = self.current_track {
                     if let Some(track) = self.tracks.get(idx) {
@@ -671,7 +705,7 @@ impl eframe::App for LumenApp {
                 } else {
                     Self::draw_artwork(ui, 180.0, Color32::from_rgb(230, 230, 235), None, false);
                     ui.add_space(16.0);
-                    ui.label(RichText::new("Not Playing").size(15.5).strong().color(Color32::from_rgb(134, 134, 139)));
+                    ui.label(RichText::new(self.tr("Not Playing", "Keine Wiedergabe", "再生していません", "Sin reproducción", "Aucune lecture")).size(15.5).strong().color(Color32::from_rgb(134, 134, 139)));
                 }
                 ui.add_space(16.0);
 
@@ -698,18 +732,18 @@ impl eframe::App for LumenApp {
 
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new("Prev").size(14.0)).frame(false)).clicked() { self.prev_track(); }
-                    let play_icon = if self.is_playing { "Pause" } else { "Play" };
+                    if ui.add(egui::Button::new(RichText::new(self.tr("Prev", "Zurück", "前", "Ant.", "Préc.")).size(14.0)).frame(false)).clicked() { self.prev_track(); }
+                    let play_icon = if self.is_playing { self.tr("Pause", "Pause", "一時停止", "Pausa", "Pause") } else { self.tr("Play", "Wiedergabe", "再生", "Reproducir", "Lecture") };
                     if ui.add(egui::Button::new(RichText::new(play_icon).size(13.0).color(Color32::WHITE)).fill(Color32::from_rgb(250, 45, 72)).rounding(Rounding::same(24.0)).min_size(Vec2::new(48.0, 32.0))).clicked() {
                         self.toggle_play_pause();
                     }
-                    if ui.add(egui::Button::new(RichText::new("Next").size(14.0)).frame(false)).clicked() { self.next_track(); }
+                    if ui.add(egui::Button::new(RichText::new(self.tr("Next", "Weiter", "次", "Sig.", "Suiv.")).size(14.0)).frame(false)).clicked() { self.next_track(); }
                 });
 
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
-                    ui.label(RichText::new("Vol").size(12.0));
+                    ui.label(RichText::new(self.tr("Vol", "Lautst.", "音量", "Vol.", "Vol.")).size(12.0));
                     let vol_slider = egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false).trailing_fill(true);
                     if ui.add_sized(Vec2::new(135.0, 18.0), vol_slider).changed() {
                         if let Some(sink) = &self.sink {
@@ -726,14 +760,14 @@ impl eframe::App for LumenApp {
         .frame(egui::Frame::none().fill(Color32::from_rgb(250, 250, 252)).inner_margin(egui::Margin::symmetric(20.0, 18.0)))
         .show(ctx, |ui| {
             if self.active_tab == ActiveTab::Home {
-                ui.label(RichText::new("Welcome Back").font(FontId::proportional(24.0)).strong().color(Color32::from_rgb(29, 29, 31)));
+                ui.label(RichText::new(self.tr("Welcome Back", "Willkommen zurück", "おかえりなさい", "Bienvenido", "Bienvenue")).font(FontId::proportional(24.0)).strong().color(Color32::from_rgb(29, 29, 31)));
                 ui.add_space(12.0);
-                ui.label(RichText::new("Recently played and quick picks").size(13.0).color(Color32::from_rgb(134, 134, 139)));
+                ui.label(RichText::new(self.tr("Recently played and quick picks", "Kürzlich gespielt & Empfehlungen", "最近再生した曲とおすすめ", "Reproducido recientemente", "Récemment joués")).size(13.0).color(Color32::from_rgb(134, 134, 139)));
                 ui.add_space(16.0);
 
                 let track_indices: Vec<usize> = self.tracks.iter().enumerate().take(6).map(|(i, _)| i).collect();
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.heading(RichText::new("Quick Recommendations").size(16.0));
+                    ui.heading(RichText::new(self.tr("Quick Recommendations", "Schnellempfehlungen", "クイックおすすめ", "Recomendaciones", "Recommandations")).size(16.0));
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
                         for idx in track_indices {
@@ -742,7 +776,6 @@ impl eframe::App for LumenApp {
                                 let accent_color = track.accent_color;
                                 let cover = track.cover.clone();
 
-                                // FIX: Fixed-size container cards to avoid vertical stretching
                                 ui.allocate_ui_with_layout(Vec2::new(140.0, 170.0), egui::Layout::top_down(egui::Align::Min), |ui| {
                                     egui::Frame::none()
                                     .fill(Color32::WHITE)
@@ -756,7 +789,7 @@ impl eframe::App for LumenApp {
                                             ui.add_space(6.0);
                                             ui.add(egui::Label::new(RichText::new(&title).size(12.0).strong()).truncate());
                                             ui.add_space(4.0);
-                                            if ui.small_button("Play").clicked() {
+                                            if ui.small_button(self.tr("Play", "Abspielen", "再生", "Reproducir", "Lire")).clicked() {
                                                 self.play_track(idx);
                                             }
                                         });
@@ -770,38 +803,140 @@ impl eframe::App for LumenApp {
                 return;
             }
 
+            // ARTISTS LIST
             if self.active_tab == ActiveTab::Artists {
-                ui.label(RichText::new("Artists").font(FontId::proportional(24.0)).strong());
+                ui.label(RichText::new(self.tr("Artists", "Künstler", "アーティスト", "Artistas", "Artistes")).font(FontId::proportional(24.0)).strong());
                 ui.add_space(10.0);
                 let mut artists = BTreeSet::new();
                 for t in &self.tracks { artists.insert(t.artist.clone()); }
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for artist in artists {
-                        ui.label(RichText::new(artist).size(15.0));
+                        if ui.add(egui::Button::new(RichText::new(&artist).size(15.0)).frame(false)).clicked() {
+                            self.active_tab = ActiveTab::ArtistDetail(artist);
+                        }
                         ui.add_space(6.0);
                     }
                 });
                 return;
             }
 
+            // ARTIST DETAIL VIEW (wie eine Playlist)
+            if let ActiveTab::ArtistDetail(ref artist_name) = self.active_tab.clone() {
+                ui.horizontal(|ui| {
+                    if ui.button(self.tr("← Back", "← Zurück", "← 戻る", "← Volver", "← Retour")).clicked() {
+                        self.active_tab = ActiveTab::Artists;
+                    }
+                    ui.label(RichText::new(format!("{} - {}", self.tr("Artist", "Künstler", "アーティスト", "Artista", "Artiste"), artist_name)).font(FontId::proportional(22.0)).strong());
+                });
+                ui.add_space(12.0);
+
+                let queue = self.get_active_queue();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let mut play_idx = None;
+                    for &idx in &queue {
+                        let track = &self.tracks[idx];
+                        let is_current = self.current_track == Some(idx);
+                        ui.horizontal(|ui| {
+                            if ui.button(if is_current && self.is_playing { "⏸" } else { "▶" }).clicked() {
+                                play_idx = Some(idx);
+                            }
+                            ui.add(egui::Label::new(RichText::new(&track.title).strong()).truncate());
+                            ui.add(egui::Label::new(RichText::new(&track.album).color(Color32::GRAY)).truncate());
+                        });
+                        ui.add_space(4.0);
+                    }
+                    if let Some(idx) = play_idx {
+                        self.play_track(idx);
+                    }
+                });
+                return;
+            }
+
+            // ALBUMS LIST
             if self.active_tab == ActiveTab::Albums {
-                ui.label(RichText::new("Albums").font(FontId::proportional(24.0)).strong());
+                ui.label(RichText::new(self.tr("Albums", "Alben", "アルバム", "Álbumes", "Albums")).font(FontId::proportional(24.0)).strong());
                 ui.add_space(10.0);
                 let mut albums = BTreeSet::new();
                 for t in &self.tracks { albums.insert(t.album.clone()); }
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for album in albums {
-                        ui.label(RichText::new(album).size(15.0));
+                        if ui.add(egui::Button::new(RichText::new(&album).size(15.0)).frame(false)).clicked() {
+                            self.active_tab = ActiveTab::AlbumDetail(album);
+                        }
                         ui.add_space(6.0);
                     }
                 });
                 return;
             }
 
+            // ALBUM DETAIL VIEW (wie eine Playlist)
+            if let ActiveTab::AlbumDetail(ref album_name) = self.active_tab.clone() {
+                ui.horizontal(|ui| {
+                    if ui.button(self.tr("← Back", "← Zurück", "← 戻る", "← Volver", "← Retour")).clicked() {
+                        self.active_tab = ActiveTab::Albums;
+                    }
+                    ui.label(RichText::new(format!("{} - {}", self.tr("Album", "Album", "アルバム", "Álbum", "Album"), album_name)).font(FontId::proportional(22.0)).strong());
+                });
+                ui.add_space(12.0);
+
+                let queue = self.get_active_queue();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let mut play_idx = None;
+                    for &idx in &queue {
+                        let track = &self.tracks[idx];
+                        let is_current = self.current_track == Some(idx);
+                        ui.horizontal(|ui| {
+                            if ui.button(if is_current && self.is_playing { "⏸" } else { "▶" }).clicked() {
+                                play_idx = Some(idx);
+                            }
+                            ui.add(egui::Label::new(RichText::new(&track.title).strong()).truncate());
+                            ui.add(egui::Label::new(RichText::new(&track.artist).color(Color32::GRAY)).truncate());
+                        });
+                        ui.add_space(4.0);
+                    }
+                    if let Some(idx) = play_idx {
+                        self.play_track(idx);
+                    }
+                });
+                return;
+            }
+
+            // SETTINGS PAGE
             if self.active_tab == ActiveTab::Settings {
-                ui.label(RichText::new("Settings").font(FontId::proportional(24.0)).strong());
+                ui.label(RichText::new(self.tr("Settings", "Einstellungen", "設定", "Configuración", "Paramètres")).font(FontId::proportional(24.0)).strong());
                 ui.add_space(14.0);
-                if ui.button("Clear RAM Cache").clicked() {
+
+                // Sprachengelauswahl
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(self.tr("Language / Sprache:", "Language / Sprache:", "言語 / Language:", "Idioma / Language:", "Langue / Language:")).strong());
+                    egui::ComboBox::from_label("")
+                    .selected_text(format!("{:?}", self.language))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.language, Language::English, "English");
+                        ui.selectable_value(&mut self.language, Language::German, "Deutsch");
+                        ui.selectable_value(&mut self.language, Language::Japanese, "日本語");
+                        ui.selectable_value(&mut self.language, Language::Spanish, "Español");
+                        ui.selectable_value(&mut self.language, Language::French, "Français");
+                    });
+                });
+                self.save_state();
+
+                ui.add_space(14.0);
+                // YouTube Link Button
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(self.tr("YouTube Channel:", "YouTube Kanal:", "YouTubeチャンネル:", "Canal de YouTube:", "Chaîne YouTube:")).strong());
+                    ui.hyperlink_to("CeyroVT (@CeyroVT)", "https://www.youtube.com/@CeyroVT");
+                });
+
+                ui.add_space(14.0);
+                // Open Music Folder Button
+                if ui.button(self.tr("📁 Open Music Folder", "📁 Musik-Ordner öffnen", "📁 音楽フォルダーを開く", "📁 Abrir carpeta de música", "📁 Ouvrir le dossier musique")).clicked() {
+                    let _ = open::that(&self.music_dir);
+                }
+
+                ui.add_space(14.0);
+                // RAM Cache Clear
+                if ui.button(self.tr("📁 Clear RAM Cache (~300MB Fix)", "📁 RAM-Cache leeren (~300MB Fix)", "📁 RAMキャッシュをクリア", "📁 Limpiar caché de RAM", "📁 Vider le cache RAM")).clicked() {
                     for t in &mut self.tracks { t.cover = None; }
                     ctx.memory_mut(|mem| mem.caches = Default::default());
                 }
@@ -809,36 +944,81 @@ impl eframe::App for LumenApp {
             }
 
             let heading = match &self.active_tab {
-                ActiveTab::AllSongs => "All Songs".to_string(),
-              ActiveTab::Favorites => "Favorites".to_string(),
-              ActiveTab::FolderPlaylist(name) => format!("Folder: {}", name),
-              ActiveTab::CustomPlaylist(name) => format!("Playlist: {}", name),
-              _ => "Songs".to_string(),
+                ActiveTab::AllSongs => self.tr("All Songs", "Alle Lieder", "すべての曲", "Todas las canciones", "Toutes les chansons").to_string(),
+              ActiveTab::Favorites => self.tr("Favorites", "Favoriten", "お気に入り", "Favoritos", "Favoris").to_string(),
+              ActiveTab::FolderPlaylist(name) => format!("{}: {}", self.tr("Folder", "Ordner", "フォルダー", "Carpeta", "Dossier"), name),
+              ActiveTab::CustomPlaylist(name) => format!("{}: {}", self.tr("Playlist", "Playlist", "プレイリスト", "Lista", "Liste"), name),
+              _ => self.tr("Songs", "Lieder", "曲", "Canciones", "Chansons").to_string(),
             };
 
             ui.horizontal(|ui| {
                 ui.label(RichText::new(heading).font(FontId::proportional(22.0)).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.search_query).hint_text("Search...").desired_width(140.0));
+                    let hint_search = self.tr("Search...", "Suchen...", "検索...", "Buscar...", "Rechercher...").to_string();
+                    ui.add(egui::TextEdit::singleline(&mut self.search_query).hint_text(hint_search).desired_width(140.0));
                 });
             });
             ui.add_space(12.0);
 
             let queue = self.get_active_queue();
+            let custom_pl_keys: Vec<String> = self.custom_playlists.keys().cloned().collect();
+
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let mut play_idx = None;
+                let mut toggle_fav = None;
+                let mut add_to_pl = None;
+
                 for &idx in &queue {
                     let track = &self.tracks[idx];
                     let is_current = self.current_track == Some(idx);
+                    let is_fav = self.favorites.contains(&track.path);
+
                     ui.horizontal(|ui| {
-                        if ui.button(if is_current && self.is_playing { "Pause" } else { "Play" }).clicked() {
+                        if ui.button(if is_current && self.is_playing { "⏸" } else { "▶" }).clicked() {
                             play_idx = Some(idx);
                         }
                         ui.add(egui::Label::new(RichText::new(&track.title).strong()).truncate());
                         ui.add(egui::Label::new(RichText::new(&track.artist).color(Color32::GRAY)).truncate());
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // Add to Playlist menu / button
+                            ui.menu_button("➕", |ui| {
+                                for pl_name in &custom_pl_keys {
+                                    if ui.button(pl_name).clicked() {
+                                        add_to_pl = Some((pl_name.clone(), track.path.clone()));
+                                        ui.close_menu();
+                                    }
+                                }
+                            });
+
+                            // Favorite Toggle Icon
+                            let fav_icon = if is_fav { "❤️" } else { "🤍" };
+                            if ui.button(fav_icon).clicked() {
+                                toggle_fav = Some(track.path.clone());
+                            }
+                        });
                     });
                     ui.add_space(4.0);
                 }
+
+                if let Some(path) = toggle_fav {
+                    if self.favorites.contains(&path) {
+                        self.favorites.remove(&path);
+                    } else {
+                        self.favorites.insert(path);
+                    }
+                    self.save_state();
+                }
+
+                if let Some((pl_name, path)) = add_to_pl {
+                    if let Some(list) = self.custom_playlists.get_mut(&pl_name) {
+                        if !list.contains(&path) {
+                            list.push(path);
+                            self.save_state();
+                        }
+                    }
+                }
+
                 if let Some(idx) = play_idx {
                     self.play_track(idx);
                 }
