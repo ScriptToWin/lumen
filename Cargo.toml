@@ -4,7 +4,14 @@ version = "0.1.1"
 edition = "2021"
 
 [dependencies]
-eframe = "0.29"
+eframe = "0.28"
+egui = "0.28"
 rodio = "0.19"
-id3 = "1.14"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+id3 = "1.15"
+image = "0.25"
+open = "5.0"
+ureq = { version = "2.9", features = ["json"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+urlencoding = "2.1"
+souvlaki = "0.7"
