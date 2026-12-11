@@ -1,7 +1,8 @@
 [package]
 name = "lumen"
-version = "0.1.1"
+version = "0.2.1"
 edition = "2021"
+build = "build.rs"
 
 [dependencies]
 eframe = "0.28"
@@ -15,3 +16,12 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 urlencoding = "2.1"
 souvlaki = "0.7"
+resvg = "0.43"
+tiny-skia = "0.11"
+usvg = "0.43"
+regex = "1.10"
+boa_engine = "0.19"
+rand = "0.8"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
